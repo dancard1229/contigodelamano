@@ -1,0 +1,580 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0D1E2A" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Contigo de la Mano" />
+  <meta name="description" content="Plataforma de bienestar psicológico" />
+  <link rel="manifest" href="/manifest.json" />
+  <title>Contigo de la Mano</title>
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: #0D1E2A; font-family: Georgia, serif; }
+    input, button, textarea { font-family: Georgia, serif; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="text/babel">
+const { useState, useEffect, useRef } = React;
+
+const LogoSVG = ({ size = 64 }) => (
+  <svg width={size} height={size} viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <circle cx="72" cy="38" r="16" fill="#1A3A7A"/>
+    <path d="M40 160 C40 110 55 85 72 75 C72 75 68 120 68 160Z" fill="#1A3A7A"/>
+    <path d="M72 75 C80 85 85 100 82 130 C80 150 76 160 72 170 C68 160 64 150 62 130 C59 100 64 85 72 75Z" fill="#1A3A7A"/>
+    <path d="M40 160 C40 130 50 110 62 100 L68 160Z" fill="#1A3A7A"/>
+    <circle cx="128" cy="38" r="16" fill="#1E88E5"/>
+    <path d="M160 160 C160 110 145 85 128 75 C128 75 132 120 132 160Z" fill="#1E88E5"/>
+    <path d="M128 75 C120 85 115 100 118 130 C120 150 124 160 128 170 C132 160 136 150 138 130 C141 100 136 85 128 75Z" fill="#1E88E5"/>
+    <path d="M160 160 C160 130 150 110 138 100 L132 160Z" fill="#1E88E5"/>
+    <circle cx="100" cy="28" r="5" fill="#FFD700"/>
+    <line x1="100" y1="18" x2="100" y2="14" stroke="#FFD700" strokeWidth="2.5" strokeLinecap="round"/>
+    <line x1="110" y1="21" x2="113" y2="18" stroke="#FFD700" strokeWidth="2.5" strokeLinecap="round"/>
+    <line x1="90" y1="21" x2="87" y2="18" stroke="#FFD700" strokeWidth="2.5" strokeLinecap="round"/>
+    <line x1="113" y1="28" x2="117" y2="28" stroke="#FFD700" strokeWidth="2.5" strokeLinecap="round"/>
+    <line x1="87" y1="28" x2="83" y2="28" stroke="#FFD700" strokeWidth="2.5" strokeLinecap="round"/>
+  </svg>
+);
+
+const CALENDLY_URL = "https://calendly.com/contigodelamano";
+
+const CalendlyModal = ({ onClose }) => {
+  const containerRef = useRef(null);
+  useEffect(() => {
+    const tryInit = () => {
+      if (window.Calendly && containerRef.current) {
+        containerRef.current.innerHTML = "";
+        window.Calendly.initInlineWidget({ url: CALENDLY_URL, parentElement: containerRef.current, prefill: {}, utm: {} });
+      } else { setTimeout(tryInit, 400); }
+    };
+    tryInit();
+  }, []);
+  return (
+    <div style={{ position:"fixed", inset:0, background:"rgba(0,0,0,0.8)", zIndex:200, display:"flex", flexDirection:"column" }} onClick={onClose}>
+      <div style={{ flex:1, display:"flex", flexDirection:"column", maxWidth:"420px", width:"100%", margin:"0 auto", background:"#0D1E2A", marginTop:"40px", borderRadius:"24px 24px 0 0", overflow:"hidden" }} onClick={e => e.stopPropagation()}>
+        <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", padding:"16px 20px", borderBottom:"1px solid rgba(255,255,255,0.08)", flexShrink:0 }}>
+          <div>
+            <p style={{ margin:"0 0 2px", fontSize:"15px", fontWeight:"700", color:"#E8DCC8", fontFamily:"Georgia, serif" }}>Agendar cita</p>
+            <p style={{ margin:0, fontSize:"11px", color:"rgba(232,220,200,0.45)", fontFamily:"Georgia, serif" }}>Dr. Daniel Cardona · $50 / sesión</p>
+          </div>
+          <button onClick={onClose} style={{ background:"rgba(255,255,255,0.08)", border:"none", color:"#E8DCC8", borderRadius:"50%", width:"32px", height:"32px", cursor:"pointer", fontSize:"16px" }}>✕</button>
+        </div>
+        <div ref={containerRef} style={{ flex:1, minHeight:"600px" }} />
+      </div>
+    </div>
+  );
+};
+
+const STRIPE_KEY = "pk_live_51RukdnDPHdGGTGJ9ZAE4CWJIkHPDFSrE0lDI0avpov76UgLp7kogOTkkxt1PoDP6Q0PyFM7LHrWGkVRBrkCt1Jph00HZT5lTOs";
+
+const PaymentModal = ({ onClose }) => {
+  const [stripeReady, setStripeReady] = useState(false);
+  const [elements, setElements] = useState(null);
+  const [stripe, setStripe] = useState(null);
+  const [status, setStatus] = useState("idle");
+  const [errorMsg, setErrorMsg] = useState("");
+  const mountRef = useRef(null);
+
+  useEffect(() => {
+    const tryInit = () => {
+      if (!window.Stripe) { setTimeout(tryInit, 400); return; }
+      const s = window.Stripe(STRIPE_KEY);
+      setStripe(s);
+      const els = s.elements({
+        mode:"payment", amount:5000, currency:"usd",
+        appearance:{ theme:"night", variables:{ colorPrimary:"#6B9E8A", colorBackground:"#0D1E2A", colorText:"#E8DCC8", colorDanger:"#C07A7A", fontFamily:"Georgia, serif", borderRadius:"12px" } }
+      });
+      setElements(els);
+      const pe = els.create("payment", { layout:"tabs" });
+      pe.on("ready", () => setStripeReady(true));
+      if (mountRef.current) pe.mount(mountRef.current);
+    };
+    tryInit();
+  }, []);
+
+  const handlePay = async () => {
+    if (!stripe || !elements) return;
+    setStatus("loading"); setErrorMsg("");
+    const { error } = await elements.submit();
+    if (error) { setErrorMsg(error.message); setStatus("idle"); return; }
+    setStatus("success");
+  };
+
+  return (
+    <div style={{ position:"fixed", inset:0, background:"rgba(0,0,0,0.75)", zIndex:200, display:"flex", alignItems:"flex-end", justifyContent:"center" }} onClick={onClose}>
+      <div style={{ width:"100%", maxWidth:"420px", background:"#0D1E2A", borderRadius:"24px 24px 0 0", padding:"24px", paddingBottom:"36px", border:"1px solid rgba(255,255,255,0.1)" }} onClick={e => e.stopPropagation()}>
+        <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:"20px" }}>
+          <h3 style={{ margin:0, fontSize:"18px", color:"#E8DCC8", fontFamily:"Georgia, serif" }}>Pagar sesión</h3>
+          <button onClick={onClose} style={{ background:"rgba(255,255,255,0.08)", border:"none", color:"#E8DCC8", borderRadius:"50%", width:"32px", height:"32px", cursor:"pointer", fontSize:"16px" }}>✕</button>
+        </div>
+        <div style={{ background:"rgba(106,158,138,0.1)", border:"1px solid rgba(106,158,138,0.2)", borderRadius:"12px", padding:"12px 16px", marginBottom:"20px", display:"flex", justifyContent:"space-between", alignItems:"center" }}>
+          <span style={{ fontSize:"13px", color:"rgba(232,220,200,0.7)", fontFamily:"Georgia, serif" }}>Dr. Daniel Cardona · 1 sesión</span>
+          <span style={{ fontSize:"18px", fontWeight:"700", color:"#6B9E8A", fontFamily:"Georgia, serif" }}>$50</span>
+        </div>
+        {status === "success" ? (
+          <div style={{ textAlign:"center", padding:"32px 0" }}>
+            <div style={{ fontSize:"48px", marginBottom:"12px" }}>✅</div>
+            <p style={{ margin:"0 0 6px", fontSize:"18px", fontWeight:"700", color:"#6B9E8A", fontFamily:"Georgia, serif" }}>¡Pago exitoso!</p>
+            <p style={{ margin:0, fontSize:"13px", color:"rgba(232,220,200,0.5)", fontFamily:"Georgia, serif" }}>Tu cita está confirmada.</p>
+          </div>
+        ) : (
+          <>
+            {!stripeReady && <div style={{ textAlign:"center", padding:"24px 0", color:"rgba(232,220,200,0.4)", fontFamily:"Georgia, serif", fontSize:"13px" }}>Cargando métodos de pago...</div>}
+            <div ref={mountRef} style={{ display:stripeReady?"block":"none", marginBottom:"16px" }} />
+            {errorMsg && <p style={{ margin:"0 0 12px", fontSize:"12px", color:"#C07A7A", fontFamily:"Georgia, serif" }}>{errorMsg}</p>}
+            {stripeReady && (
+              <button onClick={handlePay} disabled={status==="loading"}
+                style={{ width:"100%", padding:"14px", borderRadius:"12px", border:"none", background:status==="loading"?"rgba(106,158,138,0.4)":"linear-gradient(135deg, #6B9E8A, #4A7A68)", color:"white", fontSize:"15px", fontWeight:"600", cursor:status==="loading"?"not-allowed":"pointer", fontFamily:"Georgia, serif" }}>
+                {status === "loading" ? "Procesando..." : "Pagar $50"}
+              </button>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+};
+
+const DAILY_API_KEY = "9b2ad070595027491aa7b858a2aa261cf8075fdec7505a8635f82abcfc5ed769";
+
+const createDailyRoom = async () => {
+  const exp = Math.floor(Date.now() / 1000) + 3600;
+  const res = await fetch("https://api.daily.co/v1/rooms", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Authorization": `Bearer ${DAILY_API_KEY}` },
+    body: JSON.stringify({ properties: { exp, enable_chat: true, max_participants: 2 } })
+  });
+  const data = await res.json();
+  return data.url;
+};
+
+const DOCTOR_EMAIL = "dan.card1229@gmail.com";
+
+const initAppointments = [
+  { id:1, doctor:"Dr. Daniel Cardona", avatar:"DC", color:"#1565C0", date:"Hoy",      time:"10:00", duration:50, status:"confirmed" },
+  { id:2, doctor:"Dr. Daniel Cardona", avatar:"DC", color:"#1565C0", date:"Mañana",   time:"10:00", duration:50, status:"pending"   },
+  { id:3, doctor:"Dr. Daniel Cardona", avatar:"DC", color:"#1565C0", date:"Vie 21",   time:"15:30", duration:50, status:"confirmed" },
+];
+
+const initMessages = [
+  { id:1, from:"Dr. Daniel Cardona", avatar:"DC", color:"#1565C0", text:"Hola, ¿cómo te has sentido esta semana?",                              time:"10:32", mine:false },
+  { id:2, from:"Yo",                  avatar:"YO", color:"#C9A96E", text:"Mejor que la semana pasada, practiqué los ejercicios de respiración.", time:"10:35", mine:true  },
+  { id:3, from:"Dr. Daniel Cardona", avatar:"DC", color:"#1565C0", text:"¡Excelente! Eso es un gran avance. ¿Pudiste dormir bien?",             time:"10:36", mine:false },
+  { id:4, from:"Yo",                  avatar:"YO", color:"#C9A96E", text:"Sí, dormí 7 horas dos noches seguidas 🎉",                            time:"10:40", mine:true  },
+];
+
+const initNotes = [
+  { id:1, date:"Mar 10, 2026", session:8, note:"Paciente reporta mejoría en patrones de sueño. Técnicas de mindfulness siendo aplicadas efectivamente." },
+  { id:2, date:"Mar 3, 2026",  session:7, note:"Episodio de ansiedad moderada durante la semana. Se trabajó reestructuración cognitiva." },
+  { id:3, date:"Feb 24, 2026", session:6, note:"Progreso notable. Paciente identifica triggers con mayor claridad." },
+];
+
+const initPayments = [
+  { id:1, date:"Mar 10", amount:50, status:"paid"    },
+  { id:2, date:"Mar 3",  amount:50, status:"paid"    },
+  { id:3, date:"Feb 24", amount:50, status:"paid"    },
+  { id:4, date:"Mar 17", amount:50, status:"pending" },
+];
+
+const initNotifs = [
+  { id:1, text:"Cita mañana con Dr. Daniel Cardona a las 10:00", time:"2h", type:"appointment" },
+  { id:2, text:"Nuevo mensaje de Dr. Daniel Cardona",            time:"1h", type:"message"     },
+  { id:3, text:"Pago pendiente de $50",                          time:"3d", type:"payment"     },
+];
+
+const statusColor = { confirmed:"#6B9E8A", pending:"#C9A96E", cancelled:"#C07A7A", paid:"#6B9E8A" };
+const statusLabel = { confirmed:"Confirmada", pending:"Pendiente", cancelled:"Cancelada", paid:"Pagado" };
+
+function App() {
+  const [screen,       setScreen]       = useState("login");
+  const [role,         setRole]         = useState("patient");
+  const [tab,          setTab]          = useState("dashboard");
+  const [isRegister,   setIsRegister]   = useState(false);
+  const [emailInput,   setEmailInput]   = useState("");
+  const [chatInput,    setChatInput]    = useState("");
+  const [chatMsgs,     setChatMsgs]     = useState(initMessages);
+  const [noteInput,    setNoteInput]    = useState("");
+  const [notes,        setNotes]        = useState(initNotes);
+  const [showNoteForm, setShowNoteForm] = useState(false);
+  const [inCall,       setInCall]       = useState(false);
+  const [callUrl,      setCallUrl]      = useState(null);
+  const [callError,    setCallError]    = useState(null);
+  const [showNotif,    setShowNotif]    = useState(false);
+  const [showPayment,  setShowPayment]  = useState(false);
+  const [showCalendly, setShowCalendly] = useState(false);
+  const chatEndRef = useRef(null);
+
+  useEffect(() => { chatEndRef.current?.scrollIntoView({ behavior:"smooth" }); }, [chatMsgs]);
+
+  useEffect(() => {
+    ["stripe-js","calendly-js"].forEach((id, i) => {
+      if (!document.getElementById(id)) {
+        const el = document.createElement(i === 0 ? "script" : "script");
+        el.id  = id;
+        el.src = i === 0 ? "https://js.stripe.com/v3/" : "https://assets.calendly.com/assets/external/widget.js";
+        el.async = true;
+        document.head.appendChild(el);
+      }
+    });
+    if (!document.getElementById("calendly-css")) {
+      const l = document.createElement("link");
+      l.id = "calendly-css"; l.rel = "stylesheet";
+      l.href = "https://assets.calendly.com/assets/external/widget.css";
+      document.head.appendChild(l);
+    }
+  }, []);
+
+  const handleLogin = () => {
+    setRole(emailInput.trim().toLowerCase() === DOCTOR_EMAIL ? "psychologist" : "patient");
+    setScreen("app"); setTab("dashboard");
+  };
+
+  const startCall = async () => {
+    setInCall(true); setCallUrl(null); setCallError(null);
+    try { setCallUrl(await createDailyRoom()); }
+    catch { setCallError("No se pudo crear la sala. Verifica tu conexión e intenta de nuevo."); }
+  };
+
+  const sendMessage = () => {
+    if (!chatInput.trim()) return;
+    const now = new Date().toLocaleTimeString([], { hour:"2-digit", minute:"2-digit" });
+    setChatMsgs(p => [...p, { id:Date.now(), from:"Yo", avatar:"YO", color:"#C9A96E", text:chatInput, time:now, mine:true }]);
+    setChatInput("");
+    setTimeout(() => {
+      setChatMsgs(p => [...p, { id:Date.now()+1, from:"Dr. Daniel Cardona", avatar:"DC", color:"#1565C0", text:"Gracias por compartir eso. Lo tendremos en cuenta en nuestra próxima sesión.", time:new Date().toLocaleTimeString([], { hour:"2-digit", minute:"2-digit" }), mine:false }]);
+    }, 1200);
+  };
+
+  const saveNote = () => {
+    if (!noteInput.trim()) return;
+    const date = new Date().toLocaleDateString("es-MX", { month:"short", day:"numeric", year:"numeric" });
+    setNotes(p => [{ id:Date.now(), date, session:p.length+1, note:noteInput }, ...p]);
+    setNoteInput(""); setShowNoteForm(false);
+  };
+
+  const navItems = [
+    { id:"dashboard",    icon:"⊞",  label:"Inicio"    },
+    { id:"appointments", icon:"📅", label:"Citas"     },
+    { id:"chat",         icon:"💬", label:"Mensajes"  },
+    ...(role === "psychologist" ? [{ id:"history", icon:"📋", label:"Historial" }] : []),
+    { id:"payments",     icon:"💳", label:"Pagos"     },
+  ];
+
+  // ─── LOGIN ───────────────────────────────────────────────────────
+  if (screen === "login") return (
+    <div style={{ minHeight:"100vh", background:"linear-gradient(135deg,#0D2137,#1A3A4A,#0D2D35)", display:"flex", flexDirection:"column", alignItems:"center", justifyContent:"center", padding:"24px", fontFamily:"Georgia,serif", position:"relative", overflow:"hidden" }}>
+      <div style={{ position:"absolute", top:"-80px", right:"-80px", width:"300px", height:"300px", borderRadius:"50%", background:"radial-gradient(circle,rgba(106,158,138,0.15),transparent 70%)", pointerEvents:"none" }} />
+      <div style={{ position:"absolute", bottom:"-60px", left:"-60px", width:"250px", height:"250px", borderRadius:"50%", background:"radial-gradient(circle,rgba(201,169,110,0.1),transparent 70%)", pointerEvents:"none" }} />
+      <div style={{ textAlign:"center", marginBottom:"40px" }}>
+        <div style={{ margin:"0 auto 16px" }}><LogoSVG size={90} /></div>
+        <h1 style={{ color:"#E8DCC8", fontSize:"22px", fontWeight:"700", margin:"0 0 6px", lineHeight:"1.2" }}>Contigo de la Mano</h1>
+        <p style={{ color:"rgba(201,169,110,0.8)", fontSize:"13px", margin:0, fontStyle:"italic" }}>Plataforma de bienestar psicológico</p>
+      </div>
+      <div style={{ width:"100%", maxWidth:"380px", background:"rgba(255,255,255,0.05)", backdropFilter:"blur(20px)", border:"1px solid rgba(255,255,255,0.1)", borderRadius:"24px", padding:"32px", boxShadow:"0 24px 64px rgba(0,0,0,0.4)" }}>
+        <h2 style={{ color:"#E8DCC8", fontSize:"20px", margin:"0 0 24px", fontWeight:"600" }}>{isRegister ? "Registrarse" : "Iniciar sesión"}</h2>
+        {isRegister && (
+          <div style={{ marginBottom:"16px" }}>
+            <label style={{ color:"rgba(232,220,200,0.6)", fontSize:"11px", letterSpacing:"1px", display:"block", marginBottom:"8px" }}>NOMBRE</label>
+            <input placeholder="Ingresa tu nombre completo" style={{ width:"100%", background:"rgba(255,255,255,0.07)", border:"1px solid rgba(255,255,255,0.12)", borderRadius:"12px", padding:"12px 16px", color:"#E8DCC8", fontSize:"14px", outline:"none", boxSizing:"border-box", fontFamily:"inherit" }} />
+          </div>
+        )}
+        <div style={{ marginBottom:"16px" }}>
+          <label style={{ color:"rgba(232,220,200,0.6)", fontSize:"11px", letterSpacing:"1px", display:"block", marginBottom:"8px" }}>CORREO ELECTRÓNICO</label>
+          <input type="email" value={emailInput} onChange={e => setEmailInput(e.target.value)} placeholder="Ingresa tu correo" style={{ width:"100%", background:"rgba(255,255,255,0.07)", border:"1px solid rgba(255,255,255,0.12)", borderRadius:"12px", padding:"12px 16px", color:"#E8DCC8", fontSize:"14px", outline:"none", boxSizing:"border-box", fontFamily:"inherit" }} />
+        </div>
+        <div style={{ marginBottom:"24px" }}>
+          <label style={{ color:"rgba(232,220,200,0.6)", fontSize:"11px", letterSpacing:"1px", display:"block", marginBottom:"8px" }}>CONTRASEÑA</label>
+          <input type="password" placeholder="Ingresa tu contraseña" style={{ width:"100%", background:"rgba(255,255,255,0.07)", border:"1px solid rgba(255,255,255,0.12)", borderRadius:"12px", padding:"12px 16px", color:"#E8DCC8", fontSize:"14px", outline:"none", boxSizing:"border-box", fontFamily:"inherit" }} />
+        </div>
+        <button onClick={handleLogin} style={{ width:"100%", padding:"14px", borderRadius:"12px", border:"none", background:"linear-gradient(135deg,#6B9E8A,#4A7A68)", color:"white", fontSize:"15px", fontWeight:"600", cursor:"pointer", fontFamily:"inherit", boxShadow:"0 4px 20px rgba(106,158,138,0.4)" }}>
+          {isRegister ? "Registrarse" : "Iniciar sesión"}
+        </button>
+        <p style={{ textAlign:"center", marginTop:"20px", color:"rgba(232,220,200,0.4)", fontSize:"13px" }}>
+          {isRegister ? "¿Ya tienes cuenta? " : "¿No tienes cuenta? "}
+          <span onClick={() => setIsRegister(!isRegister)} style={{ color:"#C9A96E", cursor:"pointer", textDecoration:"underline" }}>
+            {isRegister ? "Iniciar sesión" : "Registrarse"}
+          </span>
+        </p>
+      </div>
+    </div>
+  );
+
+  // ─── VIDEOLLAMADA ────────────────────────────────────────────────
+  if (inCall) return (
+    <div style={{ position:"fixed", inset:0, background:"#0a0a0a", display:"flex", flexDirection:"column", fontFamily:"Georgia,serif", zIndex:999 }}>
+      <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", padding:"12px 16px", background:"rgba(0,0,0,0.6)", backdropFilter:"blur(10px)", borderBottom:"1px solid rgba(255,255,255,0.08)" }}>
+        <div style={{ display:"flex", alignItems:"center", gap:"10px" }}>
+          <div style={{ width:"32px", height:"32px", borderRadius:"10px", background:"#1565C0", display:"flex", alignItems:"center", justifyContent:"center", fontSize:"11px", fontWeight:"700", color:"white" }}>DC</div>
+          <div>
+            <p style={{ margin:0, fontSize:"13px", fontWeight:"600", color:"#E8DCC8" }}>Dr. Daniel Cardona</p>
+            <p style={{ margin:0, fontSize:"11px", color:"#6B9E8A" }}>{callUrl ? "● En llamada" : "● Conectando..."}</p>
+          </div>
+        </div>
+        <button onClick={() => { setInCall(false); setCallUrl(null); setCallError(null); }}
+          style={{ background:"#C0392B", border:"none", color:"white", borderRadius:"10px", padding:"8px 14px", cursor:"pointer", fontSize:"12px", fontWeight:"600", fontFamily:"inherit" }}>
+          Terminar
+        </button>
+      </div>
+      <div style={{ flex:1, position:"relative" }}>
+        {callError ? (
+          <div style={{ display:"flex", flexDirection:"column", alignItems:"center", justifyContent:"center", height:"100%", gap:"16px", padding:"24px", textAlign:"center" }}>
+            <span style={{ fontSize:"40px" }}>⚠️</span>
+            <p style={{ color:"#C07A7A", fontSize:"14px", margin:0 }}>{callError}</p>
+            <button onClick={() => { setInCall(false); setCallError(null); }} style={{ padding:"10px 24px", borderRadius:"10px", border:"none", background:"#6B9E8A", color:"white", cursor:"pointer", fontFamily:"inherit", fontSize:"13px" }}>Volver</button>
+          </div>
+        ) : callUrl ? (
+          <iframe src={callUrl} allow="camera; microphone; fullscreen; speaker; display-capture" style={{ width:"100%", height:"100%", border:"none" }} title="Videollamada" />
+        ) : (
+          <div style={{ display:"flex", flexDirection:"column", alignItems:"center", justifyContent:"center", height:"100%", gap:"16px" }}>
+            <div style={{ width:"56px", height:"56px", borderRadius:"50%", border:"3px solid #6B9E8A", borderTopColor:"transparent", animation:"spin 1s linear infinite" }} />
+            <p style={{ color:"rgba(232,220,200,0.6)", fontSize:"13px", margin:0 }}>Creando sala segura...</p>
+            <style>{`@keyframes spin{to{transform:rotate(360deg)}}`}</style>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
+  // ─── APP PRINCIPAL ───────────────────────────────────────────────
+  return (
+    <div style={{ minHeight:"100vh", background:"#0D1E2A", fontFamily:"Georgia,serif", color:"#E8DCC8", display:"flex", flexDirection:"column", maxWidth:"420px", margin:"0 auto", position:"relative" }}>
+
+      {/* Header */}
+      <div style={{ background:"rgba(13,30,42,0.95)", backdropFilter:"blur(20px)", borderBottom:"1px solid rgba(255,255,255,0.07)", padding:"14px 20px", display:"flex", alignItems:"center", justifyContent:"space-between", position:"sticky", top:0, zIndex:50 }}>
+        <div style={{ display:"flex", alignItems:"center", gap:"10px" }}>
+          <LogoSVG size={32} />
+          <span style={{ fontWeight:"700", fontSize:"15px" }}>Contigo de la Mano</span>
+        </div>
+        <button onClick={() => setShowNotif(!showNotif)} style={{ position:"relative", background:"rgba(255,255,255,0.06)", border:"1px solid rgba(255,255,255,0.1)", borderRadius:"10px", width:"36px", height:"36px", cursor:"pointer", fontSize:"16px", display:"flex", alignItems:"center", justifyContent:"center" }}>
+          🔔
+          <span style={{ position:"absolute", top:"6px", right:"6px", width:"8px", height:"8px", background:"#C9A96E", borderRadius:"50%", border:"1px solid #0D1E2A" }} />
+        </button>
+      </div>
+
+      {/* Panel notificaciones */}
+      {showNotif && (
+        <div style={{ position:"absolute", top:"64px", right:"16px", width:"280px", background:"#152030", border:"1px solid rgba(255,255,255,0.1)", borderRadius:"16px", padding:"16px", zIndex:100, boxShadow:"0 16px 48px rgba(0,0,0,0.5)" }}>
+          <p style={{ margin:"0 0 12px", fontSize:"13px", color:"#C9A96E", letterSpacing:"1px" }}>NOTIFICACIONES</p>
+          {initNotifs.map(n => (
+            <div key={n.id} style={{ display:"flex", gap:"10px", marginBottom:"12px", alignItems:"flex-start" }}>
+              <span style={{ fontSize:"16px" }}>{n.type==="appointment"?"📅":n.type==="message"?"💬":"💳"}</span>
+              <div>
+                <p style={{ margin:"0 0 2px", fontSize:"12px", color:"#E8DCC8", lineHeight:"1.4" }}>{n.text}</p>
+                <p style={{ margin:0, fontSize:"11px", color:"rgba(232,220,200,0.35)" }}>{n.time}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Contenido */}
+      <div style={{ flex:1, padding:"20px", paddingBottom:"90px", overflowY:"auto" }}>
+
+        {/* INICIO */}
+        {tab === "dashboard" && (
+          <div>
+            <p style={{ color:"rgba(232,220,200,0.5)", fontSize:"13px", margin:"0 0 4px" }}>Bienvenido/a,</p>
+            <h2 style={{ margin:"0 0 24px", fontSize:"22px", fontWeight:"700" }}>María García ✨</h2>
+            <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:"12px", marginBottom:"24px" }}>
+              {[{label:"Sesiones completadas",value:"8",icon:"✅",color:"#6B9E8A"},{label:"Índice de bienestar",value:"72%",icon:"🌱",color:"#C9A96E"}].map((s,i) => (
+                <div key={i} style={{ background:"rgba(255,255,255,0.04)", border:"1px solid rgba(255,255,255,0.08)", borderRadius:"16px", padding:"16px" }}>
+                  <p style={{ margin:"0 0 8px", fontSize:"20px" }}>{s.icon}</p>
+                  <p style={{ margin:"0 0 4px", fontSize:"24px", fontWeight:"700", color:s.color }}>{s.value}</p>
+                  <p style={{ margin:0, fontSize:"11px", color:"rgba(232,220,200,0.45)", lineHeight:"1.3" }}>{s.label}</p>
+                </div>
+              ))}
+            </div>
+            <div style={{ background:"linear-gradient(135deg,rgba(21,101,192,0.15),rgba(13,71,161,0.08))", border:"1px solid rgba(21,101,192,0.25)", borderRadius:"20px", padding:"20px", marginBottom:"24px" }}>
+              <p style={{ margin:"0 0 12px", fontSize:"11px", color:"#1E88E5", letterSpacing:"1px" }}>PRÓXIMA CITA</p>
+              <div style={{ display:"flex", alignItems:"center", gap:"12px", marginBottom:"14px" }}>
+                <div style={{ width:"48px", height:"48px", borderRadius:"16px", background:"#1565C0", display:"flex", alignItems:"center", justifyContent:"center", fontSize:"15px", fontWeight:"700", color:"white" }}>DC</div>
+                <div>
+                  <p style={{ margin:"0 0 2px", fontSize:"15px", fontWeight:"600", color:"#E8DCC8" }}>Dr. Daniel Cardona</p>
+                  <p style={{ margin:0, fontSize:"12px", color:"rgba(232,220,200,0.5)" }}>Hoy · 10:00 · 50 min</p>
+                </div>
+              </div>
+              <div style={{ display:"flex", gap:"10px" }}>
+                <button onClick={startCall} style={{ flex:1, padding:"10px", borderRadius:"12px", border:"none", background:"#1565C0", color:"white", fontSize:"13px", fontWeight:"600", cursor:"pointer", fontFamily:"inherit" }}>📹 Unirse a llamada</button>
+                <button onClick={() => setTab("chat")} style={{ flex:1, padding:"10px", borderRadius:"12px", border:"1px solid rgba(21,101,192,0.4)", background:"transparent", color:"#1E88E5", fontSize:"13px", fontWeight:"600", cursor:"pointer", fontFamily:"inherit" }}>💬 Mensaje</button>
+              </div>
+            </div>
+            <p style={{ margin:"0 0 14px", fontSize:"14px", fontWeight:"600" }}>Tu psicólogo</p>
+            <div style={{ background:"rgba(255,255,255,0.04)", border:"1px solid rgba(255,255,255,0.08)", borderRadius:"16px", padding:"14px", display:"flex", alignItems:"center", gap:"12px" }}>
+              <div style={{ width:"44px", height:"44px", borderRadius:"14px", background:"#1565C0", display:"flex", alignItems:"center", justifyContent:"center", fontSize:"13px", fontWeight:"700", color:"white", flexShrink:0 }}>DC</div>
+              <div style={{ flex:1 }}>
+                <p style={{ margin:"0 0 2px", fontSize:"14px", fontWeight:"600" }}>Dr. Daniel Cardona</p>
+                <p style={{ margin:0, fontSize:"11px", color:"rgba(232,220,200,0.45)" }}>⭐ 5.0 · $50 por sesión</p>
+              </div>
+              <div style={{ display:"flex", flexDirection:"column", alignItems:"flex-end", gap:"6px" }}>
+                <span style={{ fontSize:"10px", padding:"3px 8px", borderRadius:"10px", background:"rgba(106,158,138,0.15)", color:"#6B9E8A" }}>Disponible</span>
+                <button onClick={() => setShowCalendly(true)} style={{ fontSize:"11px", padding:"4px 10px", borderRadius:"8px", border:"none", background:"#6B9E8A", color:"white", cursor:"pointer", fontFamily:"inherit" }}>📅 Agendar</button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* CITAS */}
+        {tab === "appointments" && (
+          <div>
+            <h2 style={{ margin:"0 0 20px", fontSize:"20px", fontWeight:"700" }}>Citas</h2>
+            <div style={{ display:"flex", gap:"8px", marginBottom:"20px", overflowX:"auto", paddingBottom:"4px" }}>
+              {["Lun","Mar","Mié","Jue","Vie"].map((d,i) => (
+                <div key={i} style={{ flexShrink:0, textAlign:"center", padding:"10px 14px", borderRadius:"14px", background:i===0?"rgba(21,101,192,0.2)":"rgba(255,255,255,0.04)", border:`1px solid ${i===0?"rgba(21,101,192,0.4)":"rgba(255,255,255,0.08)"}`, cursor:"pointer" }}>
+                  <p style={{ margin:"0 0 4px", fontSize:"11px", color:"rgba(232,220,200,0.5)" }}>{d}</p>
+                  <p style={{ margin:0, fontSize:"15px", fontWeight:"600", color:i===0?"#1E88E5":"#E8DCC8" }}>{15+i}</p>
+                </div>
+              ))}
+            </div>
+            <div style={{ display:"flex", flexDirection:"column", gap:"12px" }}>
+              {initAppointments.map(apt => (
+                <div key={apt.id} style={{ background:"rgba(255,255,255,0.04)", border:"1px solid rgba(255,255,255,0.08)", borderRadius:"18px", padding:"16px" }}>
+                  <div style={{ display:"flex", alignItems:"center", gap:"12px", marginBottom:"14px" }}>
+                    <div style={{ width:"44px", height:"44px", borderRadius:"14px", background:apt.color, display:"flex", alignItems:"center", justifyContent:"center", fontSize:"14px", fontWeight:"700", color:"white" }}>{apt.avatar}</div>
+                    <div style={{ flex:1 }}>
+                      <p style={{ margin:"0 0 2px", fontSize:"14px", fontWeight:"600" }}>{apt.doctor}</p>
+                      <p style={{ margin:0, fontSize:"12px", color:"rgba(232,220,200,0.5)" }}>{apt.date} · {apt.time} · {apt.duration} min</p>
+                    </div>
+                    <span style={{ fontSize:"11px", padding:"4px 10px", borderRadius:"10px", background:`${statusColor[apt.status]}22`, color:statusColor[apt.status] }}>{statusLabel[apt.status]}</span>
+                  </div>
+                  <div style={{ display:"flex", gap:"8px" }}>
+                    <button onClick={startCall} style={{ flex:1, padding:"9px", borderRadius:"10px", border:"none", background:"#1565C0", color:"white", fontSize:"12px", fontWeight:"600", cursor:"pointer", fontFamily:"inherit" }}>📹 Videollamada</button>
+                    <button onClick={() => setTab("chat")} style={{ flex:1, padding:"9px", borderRadius:"10px", border:"1px solid rgba(255,255,255,0.1)", background:"transparent", color:"rgba(232,220,200,0.7)", fontSize:"12px", cursor:"pointer", fontFamily:"inherit" }}>💬 Chat</button>
+                  </div>
+                </div>
+              ))}
+              <button onClick={() => setShowCalendly(true)} style={{ width:"100%", padding:"14px", borderRadius:"14px", border:"2px dashed rgba(21,101,192,0.3)", background:"transparent", color:"#1E88E5", fontSize:"14px", cursor:"pointer", fontFamily:"inherit" }}>📅 + Agendar cita</button>
+            </div>
+          </div>
+        )}
+
+        {/* MENSAJES */}
+        {tab === "chat" && (
+          <div style={{ display:"flex", flexDirection:"column", height:"calc(100vh - 200px)" }}>
+            <h2 style={{ margin:"0 0 16px", fontSize:"20px", fontWeight:"700" }}>Mensajes</h2>
+            <div style={{ flex:1, overflowY:"auto", display:"flex", flexDirection:"column", gap:"10px", paddingBottom:"8px" }}>
+              {chatMsgs.map(msg => (
+                <div key={msg.id} style={{ display:"flex", flexDirection:msg.mine?"row-reverse":"row", gap:"8px", alignItems:"flex-end" }}>
+                  {!msg.mine && <div style={{ width:"32px", height:"32px", borderRadius:"10px", background:msg.color, display:"flex", alignItems:"center", justifyContent:"center", fontSize:"11px", fontWeight:"700", color:"white", flexShrink:0 }}>{msg.avatar}</div>}
+                  <div style={{ maxWidth:"72%", background:msg.mine?"rgba(106,158,138,0.2)":"rgba(255,255,255,0.06)", border:`1px solid ${msg.mine?"rgba(106,158,138,0.3)":"rgba(255,255,255,0.08)"}`, borderRadius:msg.mine?"16px 16px 4px 16px":"16px 16px 16px 4px", padding:"10px 14px" }}>
+                    <p style={{ margin:"0 0 4px", fontSize:"13px", lineHeight:"1.5", color:"#E8DCC8" }}>{msg.text}</p>
+                    <p style={{ margin:0, fontSize:"10px", color:"rgba(232,220,200,0.35)", textAlign:msg.mine?"right":"left" }}>{msg.time}</p>
+                  </div>
+                </div>
+              ))}
+              <div ref={chatEndRef} />
+            </div>
+            <div style={{ display:"flex", gap:"10px", paddingTop:"12px", borderTop:"1px solid rgba(255,255,255,0.07)" }}>
+              <input value={chatInput} onChange={e => setChatInput(e.target.value)} onKeyDown={e => e.key==="Enter" && sendMessage()} placeholder="Escribe un mensaje..." style={{ flex:1, background:"rgba(255,255,255,0.06)", border:"1px solid rgba(255,255,255,0.1)", borderRadius:"14px", padding:"12px 16px", color:"#E8DCC8", fontSize:"13px", outline:"none", fontFamily:"inherit" }} />
+              <button onClick={sendMessage} style={{ width:"46px", height:"46px", borderRadius:"14px", border:"none", background:"#6B9E8A", color:"white", fontSize:"18px", cursor:"pointer", flexShrink:0 }}>↑</button>
+            </div>
+          </div>
+        )}
+
+        {/* HISTORIAL — solo psicólogo */}
+        {tab === "history" && role === "psychologist" && (
+          <div>
+            <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:"20px" }}>
+              <h2 style={{ margin:0, fontSize:"20px", fontWeight:"700" }}>Notas clínicas</h2>
+              <button onClick={() => setShowNoteForm(!showNoteForm)} style={{ padding:"8px 14px", borderRadius:"10px", border:"none", background:"#6B9E8A", color:"white", fontSize:"12px", cursor:"pointer", fontFamily:"inherit" }}>+ Agregar nota</button>
+            </div>
+            {showNoteForm && (
+              <div style={{ background:"rgba(106,158,138,0.08)", border:"1px solid rgba(106,158,138,0.2)", borderRadius:"16px", padding:"16px", marginBottom:"16px" }}>
+                <textarea value={noteInput} onChange={e => setNoteInput(e.target.value)} placeholder="Nueva nota de sesión..." rows={4} style={{ width:"100%", background:"rgba(255,255,255,0.05)", border:"1px solid rgba(255,255,255,0.1)", borderRadius:"10px", padding:"10px", color:"#E8DCC8", fontSize:"13px", outline:"none", fontFamily:"inherit", resize:"none", boxSizing:"border-box" }} />
+                <div style={{ display:"flex", gap:"8px", marginTop:"10px" }}>
+                  <button onClick={saveNote} style={{ padding:"8px 16px", borderRadius:"8px", border:"none", background:"#6B9E8A", color:"white", fontSize:"12px", cursor:"pointer", fontFamily:"inherit" }}>Guardar</button>
+                  <button onClick={() => setShowNoteForm(false)} style={{ padding:"8px 16px", borderRadius:"8px", border:"1px solid rgba(255,255,255,0.1)", background:"transparent", color:"rgba(232,220,200,0.5)", fontSize:"12px", cursor:"pointer", fontFamily:"inherit" }}>Cancelar</button>
+                </div>
+              </div>
+            )}
+            <div style={{ display:"flex", flexDirection:"column", gap:"12px" }}>
+              {notes.map(n => (
+                <div key={n.id} style={{ background:"rgba(255,255,255,0.04)", border:"1px solid rgba(255,255,255,0.08)", borderRadius:"16px", padding:"16px" }}>
+                  <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:"10px" }}>
+                    <span style={{ fontSize:"11px", color:"#C9A96E" }}>Sesión #{n.session}</span>
+                    <span style={{ fontSize:"11px", color:"rgba(232,220,200,0.4)" }}>{n.date}</span>
+                  </div>
+                  <p style={{ margin:0, fontSize:"13px", lineHeight:"1.6", color:"rgba(232,220,200,0.8)" }}>{n.note}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* PAGOS */}
+        {tab === "payments" && (
+          <div>
+            <h2 style={{ margin:"0 0 20px", fontSize:"20px", fontWeight:"700" }}>Pagos</h2>
+            <div style={{ background:"linear-gradient(135deg,rgba(201,169,110,0.15),rgba(201,169,110,0.05))", border:"1px solid rgba(201,169,110,0.25)", borderRadius:"20px", padding:"20px", marginBottom:"24px" }}>
+              <p style={{ margin:"0 0 6px", fontSize:"11px", color:"#C9A96E", letterSpacing:"1px" }}>MONTO PENDIENTE</p>
+              <p style={{ margin:"0 0 4px", fontSize:"32px", fontWeight:"700", color:"#E8DCC8" }}>$50</p>
+              <p style={{ margin:"0 0 16px", fontSize:"12px", color:"rgba(232,220,200,0.4)" }}>por sesión · Dr. Daniel Cardona</p>
+              <a href="zellepay://pay?token=dan.card1229%40gmail.com"
+                onClick={e => { e.preventDefault(); window.open("https://enroll.zellepay.com/qr-codes?data=ewogICJuYW1lIiA6ICJEYW5pZWwiLAogICJhY3Rpb24iIDogInBheW1lbnQiLAogICJ0b2tlbiIgOiAiZGFuLmNhcmQxMjI5QGdtYWlsLmNvbSIKfQ==","_blank"); }}
+                style={{ display:"block", width:"100%", padding:"13px", borderRadius:"12px", background:"linear-gradient(135deg,#6B9E8A,#4A7A68)", color:"white", fontSize:"14px", fontWeight:"600", cursor:"pointer", fontFamily:"inherit", textAlign:"center", textDecoration:"none", boxSizing:"border-box" }}>
+                💚 Pagar con Zelle
+              </a>
+              <div style={{ marginTop:"10px", background:"rgba(255,255,255,0.04)", borderRadius:"10px", padding:"10px 14px", display:"flex", alignItems:"center", gap:"8px" }}>
+                <span style={{ fontSize:"14px" }}>📧</span>
+                <p style={{ margin:0, fontSize:"12px", color:"rgba(232,220,200,0.6)", fontFamily:"monospace" }}>dan.card1229@gmail.com</p>
+              </div>
+              <button onClick={() => setShowPayment(true)}
+                style={{ marginTop:"10px", width:"100%", padding:"13px", borderRadius:"12px", border:"none", background:"#1a1a2e", color:"white", fontSize:"14px", fontWeight:"600", cursor:"pointer", fontFamily:"inherit", display:"flex", alignItems:"center", justifyContent:"center", gap:"10px", boxSizing:"border-box" }}>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="white"><path d="M17.05 20.28c-.98.95-2.05.8-3.08.35-1.09-.46-2.09-.48-3.24 0-1.44.62-2.2.44-3.06-.35C2.79 15.25 3.51 7.7 9.05 7.4c1.35.07 2.29.74 3.08.8 1.18-.24 2.31-.93 3.57-.84 1.51.12 2.65.72 3.4 1.8-3.12 1.87-2.38 5.98.48 7.13-.57 1.39-1.32 2.76-2.54 3.99zM12.03 7.25c-.15-2.23 1.66-4.07 3.74-4.25.29 2.58-2.34 4.5-3.74 4.25z"/></svg>
+                <span>Apple Pay · Google Pay · 💳 Tarjeta</span>
+              </button>
+            </div>
+            <p style={{ margin:"0 0 14px", fontSize:"13px", color:"rgba(232,220,200,0.5)", letterSpacing:"1px" }}>HISTORIAL DE PAGOS</p>
+            <div style={{ display:"flex", flexDirection:"column", gap:"10px" }}>
+              {initPayments.map(p => (
+                <div key={p.id} style={{ display:"flex", alignItems:"center", gap:"12px", background:"rgba(255,255,255,0.04)", border:"1px solid rgba(255,255,255,0.08)", borderRadius:"14px", padding:"14px" }}>
+                  <div style={{ width:"40px", height:"40px", borderRadius:"12px", background:p.status==="paid"?"rgba(106,158,138,0.15)":"rgba(201,169,110,0.15)", display:"flex", alignItems:"center", justifyContent:"center", fontSize:"18px" }}>{p.status==="paid"?"✅":"⏳"}</div>
+                  <div style={{ flex:1 }}>
+                    <p style={{ margin:"0 0 2px", fontSize:"13px", fontWeight:"600" }}>Dr. Daniel Cardona</p>
+                    <p style={{ margin:0, fontSize:"11px", color:"rgba(232,220,200,0.4)" }}>{p.date}</p>
+                  </div>
+                  <div style={{ textAlign:"right" }}>
+                    <p style={{ margin:"0 0 2px", fontSize:"15px", fontWeight:"700", color:p.status==="paid"?"#6B9E8A":"#C9A96E" }}>${p.amount}</p>
+                    <span style={{ fontSize:"10px", color:statusColor[p.status] }}>{statusLabel[p.status]}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Modales */}
+      {showPayment  && <PaymentModal  onClose={() => setShowPayment(false)}  />}
+      {showCalendly && <CalendlyModal onClose={() => setShowCalendly(false)} />}
+
+      {/* Navegación inferior */}
+      <div style={{ position:"fixed", bottom:0, left:"50%", transform:"translateX(-50%)", width:"100%", maxWidth:"420px", background:"rgba(13,30,42,0.97)", backdropFilter:"blur(20px)", borderTop:"1px solid rgba(255,255,255,0.07)", display:"flex", padding:"10px 0 20px", zIndex:50 }}>
+        {navItems.map(item => (
+          <button key={item.id} onClick={() => setTab(item.id)} style={{ flex:1, background:"none", border:"none", cursor:"pointer", display:"flex", flexDirection:"column", alignItems:"center", gap:"4px", padding:"4px" }}>
+            <span style={{ fontSize:"20px", opacity:tab===item.id?1:0.4 }}>{item.icon}</span>
+            <span style={{ fontSize:"9px", color:tab===item.id?"#6B9E8A":"rgba(232,220,200,0.35)", fontFamily:"inherit" }}>{item.label}</span>
+            {tab===item.id && <div style={{ width:"4px", height:"4px", borderRadius:"50%", background:"#6B9E8A" }} />}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+    ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('/sw.js').catch(() => {});
+      });
+    }
+  </script>
+</body>
+</html>
